@@ -234,8 +234,8 @@ const Status& Engine::step(const Image& frame, const std::vector<Face>& faces, d
             lows_ = 0;
             flash_samples_.clear();
             st_.hint = "Hold still";
-        } else if (ready) {
-            start_turn(f, w, now);
+       } else if (ready) {
+            return unlock(fmt("frontal, texture %.2f", tex_med));
         }
         return timeouts(now);
     }
@@ -341,8 +341,8 @@ const Status& Engine::finish_flash(double now, const Face* f, int w) {
     }
     if (p_.flash_mode == 2 && !ok) return fail("screen reflection did not match a real face - photo or screen?");
     if (!f) { st_.state = State::Search; st_.stage = kStageSearch; st_.hint = "Looking for you..."; return st_; }
-    start_turn(*f, w, now);
-    return st_;
+    (void)now;
+    return unlock(fmt("frontal, texture %.2f", st_.texture_med));
 }
 
 const Status& Engine::unlock(const std::string& how) {
