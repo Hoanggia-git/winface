@@ -1,0 +1,62 @@
+name: Build WinFace (Frontal Unlock)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download ONNX Runtime 1.24.4 (win-x64)
+        shell: pwsh
+        run: |
+          $ortDir = "third_party\onnxruntime-win-x64-1.24.4"
+          New-Item -ItemType Directory -Force -Path "third_party" | Out-Null
+          $ok = $false
+          try {
+            $zip = "$env:RUNNER_TEMP\onnxruntime.zip"
+            Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-win-x64-1.24.4.zip" -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath "third_party" -Force
+            if (Test-Path "$ortDir\lib\onnxruntime.lib") { $ok = $true }
+          } catch {
+            Write-Host "GitHub release download failed, falling back to NuGet..."
+          }
+          if (-not $ok) {
+            $nupkgZip = "$env:RUNNER_TEMP\onnxruntime-nuget.zip"
+            $tmp = "$env:RUNNER_TEMP\ort_nuget"
+            Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/1.24.4" -OutFile $nupkgZip
+            Expand-Archive -Path $nupkgZip -DestinationPath $tmp -Force
+            New-Item -ItemType Directory -Force -Path "$ortDir\include", "$ortDir\lib" | Out-Null
+            $inc = if (Test-Path "$tmp\build\native\include") { "$tmp\build\native\include" } else { "$tmp\buildTransitive\native\include" }
+            Copy-Item "$inc\*" "$ortDir\include\" -Recurse -Force
+            Copy-Item "$tmp\runtimes\win-x64\native\*" "$ortDir\lib\" -Force
+          }
+          if (-not (Test-Path "$ortDir\lib\onnxruntime.lib")) {
+            throw "onnxruntime.lib not found!"
+          }
+
+      - name: Configure CMake
+        run: cmake -S . -B build -A x64
+
+      - name: Build C++ Release binaries
+        run: cmake --build build --config Release
+
+      - name: Verify WinFaceCP.dll & security checks
+        shell: pwsh
+        run: |
+          .\build\Release\fgoverlaytest.exe dll (Resolve-Path .\build\Release\WinFaceCP.dll)
+          .\build\Release\fgoverlaytest.exe security
+
+      - name: Upload built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: winface-frontal-binaries
+          path: |
+            build/Release/WinFaceCP.dll
+            build/Release/fgsetup.exe
